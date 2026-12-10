@@ -3,14 +3,37 @@ name: Inventory App CI Pipeline
 
 on:
   push:
-    branches: [ "main" ]
+    branches: ["main"]
   pull_request:
-    branches: [ "main" ]
+    branches: ["main"]
 
 jobs:
   test:
     name: Run Automated Tests
     runs-on: ubuntu-latest
+
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: rootpassword
+          MYSQL_DATABASE: inventory_management
+          MYSQL_USER: inventory_app
+          MYSQL_PASSWORD: testpassword
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -prootpassword"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+
+    env:
+      DB_HOST: 127.0.0.1
+      DB_PORT: 3306
+      DB_USER: inventory_app
+      DB_PASSWORD: testpassword
+      DB_NAME: inventory_management
 
     steps:
       - name: Checkout Repository
@@ -26,6 +49,49 @@ jobs:
           python -m pip install --upgrade pip
           pip install Flask PyMySQL python-dotenv pytest
 
-      - name: Run Tests
+      - name: Create Database Tables
         run: |
-          pytest -v
+          python - <<'PY'
+          import pymysql
+          import os
+
+          connection = pymysql.connect(
+              host=os.environ["DB_HOST"],
+              port=int(os.environ["DB_PORT"]),
+              user=os.environ["DB_USER"],
+              password=os.environ["DB_PASSWORD"],
+              database=os.environ["DB_NAME"]
+          )
+
+          with connection.cursor() as cursor:
+              cursor.execute("""
+                  CREATE TABLE products (
+                      id INT AUTO_INCREMENT PRIMARY KEY,
+                      name VARCHAR(100) NOT NULL,
+                      price DECIMAL(10,2) NOT NULL,
+                      stock INT NOT NULL DEFAULT 0,
+                      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                      CONSTRAINT uq_products_name UNIQUE (name)
+                  )
+              """)
+
+              cursor.execute("""
+                  CREATE TABLE orders (
+                      id INT AUTO_INCREMENT PRIMARY KEY,
+                      product_id INT NOT NULL,
+                      quantity INT NOT NULL,
+                      total_amount DECIMAL(10,2) NOT NULL,
+                      status VARCHAR(30) DEFAULT 'Confirmed',
+                      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                      FOREIGN KEY (product_id) REFERENCES products(id)
+                  )
+              """)
+
+          connection.commit()
+          connection.close()
+
+          print("Test database tables created successfully!")
+          PY
+
+      - name: Run Automated Tests
+        run: pytest -v
