@@ -93,5 +93,7 @@ jobs:
           print("Test database tables created successfully!")
           PY
 
-      - name: Run Automated Tests
+      - name: Run pytest
         run: pytest -v
+        env:
+            FLASK_SECRET_KEY: ci-test-secret-key
