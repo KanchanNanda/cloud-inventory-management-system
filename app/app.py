@@ -1,10 +1,37 @@
 
+
+import os
+import boto3
 import pymysql
+from functools import lru_cache
+from dotenv import load_dotenv
 from flask import Flask, render_template, request, redirect, url_for, flash
 from db import get_db_connection
 
+load_dotenv()
+
 app = Flask(__name__)
-app.secret_key = "dev-secret-key-change-later"
+
+
+@lru_cache(maxsize=1)
+def get_flask_secret_key():
+    local_secret = os.getenv("FLASK_SECRET_KEY")
+
+    if local_secret:
+        return local_secret
+
+    ssm = boto3.client("ssm", region_name="ap-southeast-2")
+
+    response = ssm.get_parameter(
+        Name="/cloud-inventory/prod/FLASK_SECRET_KEY",
+        WithDecryption=True
+    )
+
+    return response["Parameter"]["Value"]
+
+
+app.secret_key = get_flask_secret_key()
+
 
 
 # =========================
