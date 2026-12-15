@@ -1,5 +1,4 @@
 
-
 import os
 import boto3
 import pymysql
@@ -15,11 +14,13 @@ app = Flask(__name__)
 
 @lru_cache(maxsize=1)
 def get_flask_secret_key():
+    # Local development and CI testing
     local_secret = os.getenv("FLASK_SECRET_KEY")
 
     if local_secret:
         return local_secret
 
+    # Production: fetch secret from AWS SSM
     ssm = boto3.client("ssm", region_name="ap-southeast-2")
 
     response = ssm.get_parameter(
@@ -33,7 +34,6 @@ def get_flask_secret_key():
 app.secret_key = get_flask_secret_key()
 
 
-
 # =========================
 # Dashboard
 # =========================
@@ -43,14 +43,11 @@ def dashboard():
 
     try:
         with connection.cursor() as cursor:
-
-            # Fetch all products
             cursor.execute(
                 "SELECT * FROM products ORDER BY id ASC"
             )
             products = cursor.fetchall()
 
-            # Fetch orders with product names
             cursor.execute("""
                 SELECT
                     orders.id,
@@ -65,7 +62,6 @@ def dashboard():
             """)
             orders = cursor.fetchall()
 
-            # Dashboard statistics
             cursor.execute("""
                 SELECT
                     COUNT(*) AS total_products,
@@ -118,8 +114,6 @@ def add_product():
 
     try:
         with connection.cursor() as cursor:
-
-            # Check duplicate product
             cursor.execute(
                 "SELECT id FROM products WHERE LOWER(name) = LOWER(%s)",
                 (name,)
@@ -129,7 +123,6 @@ def add_product():
                 flash("This product already exists.", "error")
                 return redirect(url_for("dashboard"))
 
-            # Insert new product
             cursor.execute("""
                 INSERT INTO products (name, price, stock)
                 VALUES (%s, %s, %s)
@@ -179,8 +172,6 @@ def create_order():
 
     try:
         with connection.cursor() as cursor:
-
-            # Lock product row during order processing
             cursor.execute(
                 "SELECT * FROM products WHERE id = %s FOR UPDATE",
                 (product_id,)
@@ -192,7 +183,6 @@ def create_order():
                 flash("Product not found.", "error")
                 return redirect(url_for("dashboard"))
 
-            # Check available stock
             if quantity > product["stock"]:
                 connection.rollback()
                 flash(
@@ -201,17 +191,14 @@ def create_order():
                 )
                 return redirect(url_for("dashboard"))
 
-            # Calculate total amount
             total_amount = product["price"] * quantity
 
-            # Deduct stock
             cursor.execute("""
                 UPDATE products
                 SET stock = stock - %s
                 WHERE id = %s
             """, (quantity, product_id))
 
-            # Insert order
             cursor.execute("""
                 INSERT INTO orders
                 (product_id, quantity, total_amount, status)
